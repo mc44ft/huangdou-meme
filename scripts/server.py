@@ -2,7 +2,6 @@
 import base64
 import json
 import sys
-import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +11,7 @@ THUMB_DIR = ROOT / "assets" / "thumb"
 
 URI = "ui://huangdou-meme/panel.html"
 MIME = "text/html;profile=mcp-app"
+VERSION = json.loads((ROOT / "plugin.json").read_text("utf-8"))["version"]
 
 
 def load_index():
@@ -50,11 +50,6 @@ TOOLS = [
     make_tool("list_ui", "图库面板列表", meta=UI_ONLY),
     make_tool("thumbnail", "获取图库面板缩略图", ["name"], ["name"], UI_ONLY),
 ]
-
-
-def file_uri(path: Path) -> str:
-    """Convert a local file path to a properly encoded file:// URI."""
-    return "file://" + urllib.parse.quote(str(path.resolve()))
 
 
 def invoke(name, args):
@@ -97,7 +92,7 @@ def invoke(name, args):
         if not hit:
             hit = next((s for s in items if target.casefold() in s["name"].casefold()), None)
         if hit:
-            uri = file_uri(STICKER_DIR / hit["file"])
+            uri = (STICKER_DIR / hit["file"]).resolve().as_uri()
             return {
                 "name": hit["name"],
                 "category": hit["category"],
@@ -130,7 +125,7 @@ def dispatch(req):
         return {
             "protocolVersion": v if v in versions else versions[0],
             "capabilities": {"tools": {}, "resources": {}},
-            "serverInfo": {"name": "huangdou-meme", "version": "1.0.0"},
+            "serverInfo": {"name": "huangdou-meme", "version": VERSION},
         }
     if method == "ping":
         return {}
