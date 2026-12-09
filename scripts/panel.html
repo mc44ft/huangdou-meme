@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>😏 抽象表情博物馆</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif; }
+  body { margin: 0; padding: 12px; background: transparent; color: #e5e7eb; }
+  @media (prefers-color-scheme: light) { body { color: #1f2937; } }
+  .bar { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; }
+  input { flex: 1; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(128,128,128,.35); background: rgba(128,128,128,.12); color: inherit; font-size: 13px; }
+  .count { font-size: 12px; opacity: .7; white-space: nowrap; }
+  .cats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .cat { padding: 3px 9px; border-radius: 999px; font-size: 12px; border: 1px solid rgba(128,128,128,.3); background: transparent; color: inherit; cursor: pointer; }
+  .cat.active { background: #f59e0b; color: #111; border-color: #f59e0b; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+  .card { position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border-radius: 10px; border: 1px solid rgba(128,128,128,.2); background: rgba(128,128,128,.08); cursor: pointer; transition: transform .12s; }
+  .card:hover { transform: scale(1.04); border-color: #f59e0b; }
+  .card img { width: 56px; height: 56px; object-fit: contain; }
+  .card span { margin-top: 4px; font-size: 11px; text-align: center; opacity: .9; word-break: break-all; }
+  .gif-badge { position: absolute; top: 4px; right: 4px; font-size: 9px; background: rgba(245,158,11,.9); color: #111; padding: 1px 4px; border-radius: 4px; font-weight: 700; }
+  .more { display: block; width: 100%; margin-top: 12px; padding: 8px; border-radius: 8px; border: 1px solid rgba(128,128,128,.3); background: rgba(128,128,128,.12); color: inherit; cursor: pointer; font-size: 12px; }
+  .toast { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: #111827; color: #fde68a; padding: 6px 14px; border-radius: 999px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="bar"><input id="q" placeholder="搜索表情（名称/分类/动图）..." /><span class="count" id="count"></span></div>
+<div class="cats" id="cats"></div>
+<div class="grid" id="grid"></div>
+<button class="more" id="more" style="display:none">加载更多</button>
+<div class="toast" id="toast"></div>
+<script>
+let nextId = 1;
+const pending = new Map();
+window.addEventListener("message", (e) => {
+  const m = e.data;
+  if (m && m.id && pending.has(m.id)) {
+    const { resolve, reject } = pending.get(m.id);
+    pending.delete(m.id);
+    if (m.error) reject(m.error); else resolve(m.result);
+  }
+});
+function callTool(name, args = {}) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    window.parent.postMessage({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }, "*");
+  }).then((r) => r.structuredContent || {});
+}
+let all = [], filtered = [], shown = 0, activeCat = "全部";
+const PAGE = 48;
+const toast = (msg) => {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 1600);
+};
+function appendBatch() {
+  const grid = document.getElementById("grid");
+  const slice = filtered.slice(shown, shown + PAGE);
+  for (const s of slice) {
+    const d = document.createElement("div");
+    d.className = "card";
+    d.innerHTML = `${s.animated ? '<em class="gif-badge">GIF</em>' : ''}<img alt="${s.name}" /><span>${s.name}</span>`;
+    d.onclick = async () => {
+      try { await navigator.clipboard.writeText(s.token); toast(`已复制 ${s.token}`); }
+      catch { toast(`暗号：${s.token}`); }
+    };
+    grid.appendChild(d);
+    callTool("thumbnail", { name: s.name }).then(res => { if (res.url) d.querySelector("img").src = res.url; });
+  }
+  shown += slice.length;
+  document.getElementById("more").style.display = shown < filtered.length ? "block" : "none";
+}
+function render() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  filtered = all.filter(s => (activeCat === "全部" || s.category === activeCat) && (!q || (s.name + s.keywords).toLowerCase().includes(q)));
+  document.getElementById("count").textContent = `${filtered.length} 张`;
+  document.getElementById("grid").innerHTML = "";
+  shown = 0;
+  appendBatch();
+}
+document.getElementById("more").onclick = appendBatch;
+(async () => {
+  const res = await callTool("list_ui");
+  all = res.stickers || [];
+  const cats = ["全部", ...new Set(all.map(s => s.category))];
+  const catsEl = document.getElementById("cats");
+  for (const c of cats) {
+    const b = document.createElement("button");
+    b.className = "cat" + (c === activeCat ? " active" : "");
+    b.textContent = c;
+    b.onclick = () => {
+      activeCat = c;
+      document.querySelectorAll(".cat").forEach(x => x.classList.toggle("active", x.textContent === c));
+      render();
+    };
+    catsEl.appendChild(b);
+  }
+  document.getElementById("q").oninput = render;
+  render();
+})();
+</script>
+</body>
+</html>
